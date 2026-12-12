@@ -15,6 +15,29 @@ class FakeUpload(io.BytesIO):
 
 
 class AppTests(unittest.TestCase):
+    def test_youtube_summary_and_switch_back_to_upload(self):
+        source = str(Path(__file__).resolve().parents[1] / "app" / "main.py")
+        with patch("streamlit.video"), patch("services.video_links.summarize_youtube", return_value="## Overview\nVideo notes") as summarize:
+            app = AppTest.from_file(source).run(timeout=30)
+            app.radio(key="video_source").set_value("YouTube link").run()
+            app.text_input(key="youtube_url").set_value("https://youtu.be/9hE5-98ZeCg").run()
+            app.text_input[1].set_value("test-key").run()
+            app.button(key="summarize_link").click().run(timeout=30)
+            self.assertFalse(app.exception)
+            self.assertEqual(app.session_state["youtube_summary"], "## Overview\nVideo notes")
+            self.assertEqual(summarize.call_args.args[0], "https://www.youtube.com/watch?v=9hE5-98ZeCg")
+            app.radio(key="video_source").set_value("Upload a video").run()
+            self.assertFalse(app.exception)
+            self.assertNotIn("youtube_summary", app.session_state)
+
+    def test_invalid_youtube_link_disables_summary_button(self):
+        source = str(Path(__file__).resolve().parents[1] / "app" / "main.py")
+        app = AppTest.from_file(source).run(timeout=30)
+        app.radio(key="video_source").set_value("YouTube link").run()
+        app.text_input(key="youtube_url").set_value("https://example.com/video.mp4").run()
+        self.assertTrue(app.button(key="summarize_link").disabled)
+        self.assertIn("single YouTube", app.error[0].value)
+
     @patch.dict(os.environ, {"GEMINI_API_KEY": "server-secret-must-never-reach-browser", "APP_PUBLIC": "true"})
     def test_server_key_is_not_sent_to_password_widget(self):
         source = str(Path(__file__).resolve().parents[1] / "app" / "main.py")

@@ -14,6 +14,7 @@ from dotenv import load_dotenv
 from services.pipeline import (ProcessingError, extract_audio, summarize, transcribe_recording,
                                transcript_text, load_recording_checkpoint, check_gemini_connection)
 from services.public_runtime import PublicLimitError, processing_slot, public_mode
+from services.video_links import normalize_youtube_url, summarize_youtube
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
@@ -35,7 +36,7 @@ for setting_name in ("APP_PUBLIC", "MAX_DAILY_GEMINI_CALLS"):
 st.set_page_config(page_title="Video Notes | Video Summarizer", page_icon="▶", layout="wide")
 st.caption("VIDEO NOTES · VIDEO SUMMARY WORKSPACE")
 st.title("Turn a video into clear notes.")
-st.write("Upload a recording, capture the key ideas, and find the moments that matter.")
+st.write("Upload a recording or paste a public YouTube link to capture the key ideas and moments that matter.")
 sample_video = Path(__file__).resolve().parents[1] / "data" / "verification" / "sample-test.mp4"
 if sample_video.exists():
     with st.expander("Try the verified sample video"):
@@ -73,6 +74,51 @@ with st.sidebar:
             st.success("Gemini connection verified.")
         except (ProcessingError, PublicLimitError) as exc:
             st.error(str(exc))
+
+source_mode = st.radio("Video source", ["Upload a video", "YouTube link"], horizontal=True, key="video_source")
+if st.session_state.get("active_input_mode") != source_mode:
+    for state_key in ("source_id", "segments", "summary", "language", "summary_settings",
+                      "speech_settings", "summary_options", "active_job", "youtube_summary", "youtube_request"):
+        st.session_state.pop(state_key, None)
+    st.session_state.active_input_mode = source_mode
+
+if source_mode == "YouTube link":
+    raw_url = st.text_input("YouTube video link", placeholder="https://www.youtube.com/watch?v=...", key="youtube_url", max_chars=2048)
+    canonical_url = None
+    if raw_url.strip():
+        try:
+            canonical_url = normalize_youtube_url(raw_url)
+        except ProcessingError as exc:
+            st.error(str(exc))
+    st.caption("Supports public YouTube videos and Shorts. Private, unlisted, restricted, deleted, and playlist-only links may not work. Video length and API quota limits are set by Gemini.")
+    st.caption("Gemini reads the linked video directly. Link mode provides summary downloads; upload a video if you also need a downloadable transcript. Speech-model settings apply to uploads.")
+    request_id = (canonical_url, model.strip(), length)
+    if st.session_state.get("youtube_request") != request_id:
+        st.session_state.pop("youtube_summary", None)
+        st.session_state.youtube_request = request_id
+    if canonical_url:
+        st.video(canonical_url)
+    if st.button("Summarize link", type="primary", key="summarize_link",
+                 disabled=not canonical_url or not api_key.strip() or not model.strip()):
+        try:
+            with st.status("Reading your YouTube video...", expanded=True) as link_status, processing_slot():
+                answer = summarize_youtube(canonical_url, model.strip(), api_key.strip(), length,
+                    progress=lambda message: link_status.update(label=message))
+                st.session_state.youtube_summary = answer
+                link_status.update(label="Your video notes are ready", state="complete", expanded=False)
+        except (ProcessingError, PublicLimitError) as exc:
+            link_status.update(label="Link processing stopped", state="error", expanded=False)
+            st.error(str(exc))
+        except Exception as exc:
+            link_status.update(label="Link processing stopped", state="error", expanded=False)
+            st.error(f"Could not process the link ({type(exc).__name__}).")
+            st.code(str(exc).replace(api_key.strip(), "[REDACTED]")[:1000])
+    if st.session_state.get("youtube_summary"):
+        st.markdown(st.session_state.youtube_summary)
+        st.download_button("Download summary", st.session_state.youtube_summary,
+                           "youtube-summary.md", "text/markdown", key="youtube_summary_download")
+        st.caption("Check important claims and timestamps against the source video.")
+    st.stop()
 
 uploaded = st.file_uploader("Choose a video", type=["mp4", "mov", "mkv", "webm", "avi", "m4v"],
                             help="Maximum 200 MB. Spoken content only; slides and visual-only content are not analyzed.")

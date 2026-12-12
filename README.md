@@ -1,6 +1,6 @@
 # Video Notes — Video Summarizer
 
-A Streamlit app with local transcription and Gemini summaries that turns spoken video content into an overview, key takeaways, timestamped notes, and a downloadable transcript. Visual-only content and slides are not analyzed.
+A Streamlit app that summarizes uploaded videos and public YouTube links. Uploaded videos use local Whisper speech transcription and Gemini summaries, with a downloadable transcript. YouTube links are processed directly by Gemini's video-understanding API and provide downloadable summaries with timestamped notes.
 
 ## Run on Windows
 
@@ -26,6 +26,10 @@ The default Whisper speech model is `base`; first transcription downloads its we
 2. Choose a speech model and summary length, then select **Generate summary**.
 3. Read or download the summary and timestamped transcript.
 
+Alternatively, select **YouTube link**, paste a public video's URL, choose a summary length, and click **Summarize link**. Standard watch links, `youtu.be` share links, Shorts, embed links, and individual live-video URLs are accepted and normalized to one video. No video is downloaded by the app server, and no extra downloader dependency is required. The YouTube summary uses actual video input, rather than asking the model to guess from a URL string. The existing API retry logic and public request limits also apply to link mode. Link summaries stay in the current browser session and can be downloaded as Markdown. A separate transcript is available only in upload mode.
+
+YouTube support depends on Google's video-input API, model availability, and quota/length limits. Only public videos are supported; private/unlisted videos, unavailable or restricted content, playlist-only links, and other websites may fail. Use upload mode for video files you have permission to process. Switching sources clears the previous source's displayed results. [Gemini video input documentation](https://ai.google.dev/gemini-api/docs/video-understanding#youtube)
+
 For one clean first test, expand **Try the verified sample video**, download `sample-test.mp4`, and upload that file. Select **base**, **English**, keep **Faster transcription** on, and choose **Balanced**. You can use **Check Gemini connection** before uploading; the app also checks generation access automatically before expensive processing. A successful run shows both Summary and Transcript tabs with download buttons.
 
 Faster transcription is enabled by default, using one decoding path and no temperature retries. Turn it off to favor recognition accuracy. Select the spoken language to skip automatic language detection. The progress bar shows processed audio duration and elapsed time as transcript segments become available. Progress can pause while the next segment is decoded. The `tiny` speech model is quicker than `base` but less accurate and needs its own first download. Runtime depends on recording duration and CPU speed, not only file size.
@@ -38,7 +42,7 @@ Long transcripts are split into sections of at most 6,000 characters. Each secti
 
 Errors explain unreadable videos, missing audio, silent recordings, unavailable models, invalid API keys, and quota limits. If summarization fails after transcription, the transcript remains downloadable and reusable on retry. Long recordings still require enough temporary disk space for mono 16 kHz audio and CPU time. Highly compressed videos can be very long even below 200 MB.
 
-AI notes and speech recognition can make mistakes. Verify important claims against the recording. Poor audio and overlapping speakers reduce accuracy. Long videos and large models need substantial CPU time and memory. Summaries are in English; speech language is detected automatically. YouTube downloading, visual analysis, and background job queues are outside this version.
+AI notes and speech recognition can make mistakes. Verify important claims against the recording. Poor audio and overlapping speakers reduce accuracy. Long uploaded videos and large speech models need substantial CPU time and memory. Summaries are in English. Upload mode summarizes spoken content and does not interpret visual-only slides; YouTube mode uses Gemini's video input. General website downloading and background job queues are outside this version.
 
 ## Deploy on free Streamlit Community Cloud
 
@@ -79,6 +83,7 @@ Tests cover chunk boundaries, transcript preservation, timestamps, invalid media
 app/main.py             Streamlit interface and temporary-file lifecycle
 services/pipeline.py    FFmpeg, Whisper, chunking, and Gemini integration
 services/storage.py     Atomic checkpoint storage
+services/video_links.py YouTube URL validation and native Gemini video summaries
 tests/test_pipeline.py  Processing checks
 tests/test_app.py       UI flow and early connection-error checks
 tests/test_long_recordings.py  Long input, checkpoint, and recovery checks
