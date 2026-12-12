@@ -11,6 +11,7 @@ import time
 import tempfile
 import wave
 from services.storage import read_json, write_json
+from services.public_runtime import consume_api_call
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -194,6 +195,7 @@ def _gemini_response(request, progress=None):
     """Retry temporary server failures; authentication and quota errors fail immediately."""
     for attempt in range(3):
         try:
+            consume_api_call()
             with urlopen(request, timeout=180) as response:
                 return json.load(response)
         except HTTPError as exc:

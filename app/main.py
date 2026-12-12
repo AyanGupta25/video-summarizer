@@ -6,14 +6,32 @@ import sys
 import tempfile
 import time
 import traceback
+import secrets
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import streamlit as st
 from dotenv import load_dotenv
 from services.pipeline import (ProcessingError, extract_audio, summarize, transcribe_recording,
                                transcript_text, load_recording_checkpoint, check_gemini_connection)
+from services.public_runtime import PublicLimitError, processing_slot, public_mode
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+
+
+def setting(name, default=""):
+    if name in os.environ:
+        return os.environ[name]
+    try:
+        return str(st.secrets.get(name, default))
+    except FileNotFoundError:
+        return default
+
+
+for setting_name in ("APP_PUBLIC", "MAX_DAILY_GEMINI_CALLS"):
+    value = setting(setting_name)
+    if value:
+        os.environ[setting_name] = value
+
 st.set_page_config(page_title="Video Notes | Video Summarizer", page_icon="▶", layout="wide")
 st.caption("VIDEO NOTES · VIDEO SUMMARY WORKSPACE")
 st.title("Turn a video into clear notes.")
@@ -27,11 +45,16 @@ if sample_video.exists():
 
 with st.sidebar:
     st.header("Processing settings")
-    model = st.text_input("Gemini model", os.getenv("GEMINI_MODEL", "gemini-4-hydrogen"))
-    api_key = st.text_input("Gemini API key", type="password", value=os.getenv("GEMINI_API_KEY", ""))
+    model = st.text_input("Gemini model", setting("GEMINI_MODEL", "gemini-4-hydrogen"), disabled=public_mode())
+    server_key = setting("GEMINI_API_KEY")
+    visitor_key = st.text_input("Gemini API key", type="password", value="",
+        help="Optional when the server connection is configured. Your key is used only for this session.")
+    api_key = visitor_key.strip() or server_key
+    if server_key:
+        st.caption("Server Gemini connection is configured. No key entry is needed.")
     st.link_button("Get a Gemini API key", "https://aistudio.google.com/apikey")
-    choices = ["tiny", "base", "small", "medium"]
-    default = os.getenv("WHISPER_MODEL", "base")
+    choices = ["tiny", "base"] if public_mode() else ["tiny", "base", "small", "medium"]
+    default = setting("WHISPER_MODEL", "base")
     whisper = st.selectbox("Speech model", choices, index=choices.index(default) if default in choices else 1)
     fast = st.toggle("Faster transcription", value=True,
                      help="Uses a single decoding path and fewer retries. May reduce recognition accuracy.")
@@ -40,7 +63,7 @@ with st.sidebar:
     st.caption("For faster runs, keep Faster transcription on. Tiny is the quickest speech model but may be less accurate and needs a separate first download.")
     length = st.select_slider("Summary length", ["Brief", "Balanced", "Detailed"], value="Balanced")
     st.caption("CPU transcription · first use downloads the speech model. Larger speech models need more memory and time.")
-    st.caption("Audio is transcribed locally. Transcript text is sent to Google Gemini for summarization. API usage is subject to your project quota and billing settings.")
+    st.caption("Audio is transcribed on the app server. Transcript text is sent to Google Gemini for summarization. API usage is subject to the configured project's quota and billing settings.")
     connection_id = hashlib.sha256((model.strip() + "\n" + api_key.strip()).encode()).hexdigest()
     if st.button("Check Gemini connection", key="check_gemini", disabled=not model.strip() or not api_key.strip()):
         try:
@@ -48,7 +71,7 @@ with st.sidebar:
                 check_gemini_connection(model.strip(), api_key.strip())
             st.session_state.connection_id = connection_id
             st.success("Gemini connection verified.")
-        except ProcessingError as exc:
+        except (ProcessingError, PublicLimitError) as exc:
             st.error(str(exc))
 
 uploaded = st.file_uploader("Choose a video", type=["mp4", "mov", "mkv", "webm", "avi", "m4v"],
@@ -64,6 +87,10 @@ if st.session_state.get("source_id") != identity:
 if uploaded:
     speech_settings = (whisper, fast, language_code)
     job_key = hashlib.sha256(("job-v1" + identity + repr(speech_settings)).encode()).hexdigest()
+    if public_mode():
+        if "visitor_scope" not in st.session_state:
+            st.session_state.visitor_scope = secrets.token_hex(16)
+        job_key = st.session_state.visitor_scope + "-" + job_key
     if st.session_state.get("active_job") != job_key:
         for key in ("segments", "summary", "language", "summary_settings"):
             st.session_state.pop(key, None)
@@ -92,7 +119,7 @@ if uploaded:
         st.session_state.pop("summary", None)
         stage = "Preparing upload"
         try:
-            with st.status("Preparing your video…", expanded=True) as status:
+            with st.status("Preparing your video…", expanded=True) as status, processing_slot():
                 if uploaded.size > 200 * 1024 * 1024:
                     raise ProcessingError("This video exceeds the 200 MB upload limit.")
                 if st.session_state.get("connection_id") != connection_id:
@@ -138,7 +165,7 @@ if uploaded:
                 st.session_state.summary = summary
                 st.session_state.summary_settings = f"{model.strip()} · {length}"
                 status.update(label="Your notes are ready", state="complete", expanded=False)
-        except ProcessingError as exc:
+        except (ProcessingError, PublicLimitError) as exc:
             status.update(label="Processing stopped", state="error", expanded=False)
             st.error(str(exc))
         except Exception as exc:

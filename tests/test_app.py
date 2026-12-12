@@ -1,5 +1,6 @@
 """Exercise the complete UI flow without uploading private media or calling APIs."""
 import io
+import os
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -14,6 +15,16 @@ class FakeUpload(io.BytesIO):
 
 
 class AppTests(unittest.TestCase):
+    @patch.dict(os.environ, {"GEMINI_API_KEY": "server-secret-must-never-reach-browser", "APP_PUBLIC": "true"})
+    def test_server_key_is_not_sent_to_password_widget(self):
+        source = str(Path(__file__).resolve().parents[1] / "app" / "main.py")
+        app = AppTest.from_file(source).run(timeout=30)
+        self.assertFalse(app.exception)
+        self.assertEqual(app.text_input[1].value, "")
+        self.assertNotIn("server-secret-must-never-reach-browser", str([item.value for item in app.text_input]))
+        self.assertTrue(app.text_input[0].disabled)
+        self.assertEqual(app.selectbox[0].options, ["tiny", "base"])
+
     def test_invalid_gemini_access_stops_before_transcription(self):
         uploaded = FakeUpload(b"sample video")
         source = str(Path(__file__).resolve().parents[1] / "app" / "main.py")

@@ -40,7 +40,19 @@ Errors explain unreadable videos, missing audio, silent recordings, unavailable 
 
 AI notes and speech recognition can make mistakes. Verify important claims against the recording. Poor audio and overlapping speakers reduce accuracy. Long videos and large models need substantial CPU time and memory. Summaries are in English; speech language is detected automatically. YouTube downloading, visual analysis, and background job queues are outside this version.
 
-## Verify
+## Deploy on free Streamlit Community Cloud
+
+At [share.streamlit.io](https://share.streamlit.io), sign in with GitHub and allow Streamlit access to this private repository. Choose **Create app**, then use repository `AyanGupta25/video-summarizer`, branch `main`, and entrypoint `app/main.py`. In **Advanced settings**, choose Python 3.13 and paste the settings from `.streamlit/secrets.toml.example`, replacing the API key placeholder. Then select **Deploy**. Dependencies are installed from `requirements.txt`; `packages.txt` provides the Linux OpenMP runtime used by Whisper.
+
+If you are setting up deployment on the development computer, `data/deployment-secrets.toml` contains the prepared settings and real key. This file is Git-ignored and must only be pasted into Streamlit's private Secrets field. Never paste it into chat or commit it.
+
+After launch, open **Settings > Sharing** and select **This app is public and searchable**. The GitHub repository can remain private. The Streamlit-provided URL is the public website address. [Deployment instructions](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/deploy) · [Sharing instructions](https://docs.streamlit.io/deploy/streamlit-community-cloud/share-your-app)
+
+Keep `APP_PUBLIC = "true"` for public hosting. Server credentials are never prefilled into browser inputs. Public mode limits processing to one video at a time, offers only the tiny/base speech models, separates saved jobs by visitor session, and applies `MAX_DAILY_GEMINI_CALLS` (default 50, UTC day) across visitors. Retries and connection checks count toward the allowance. This is a single-instance demo guard, not durable billing enforcement; configure your Google project's billing/quota limits too. Host storage resets can reset the counter.
+
+Free Community Cloud has shared CPU/memory limits. First use may download Whisper weights, and 200 MB videos can exceed available resources or run more slowly than on your computer. This deployment is a public demo, not a guarantee of processing every 200 MB file under load. Saved files on the host are not durable; public resume works within the current visitor session. Download results you want to keep. No live URL exists until Streamlit completes the first deployment.
+
+## Verify locally
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
